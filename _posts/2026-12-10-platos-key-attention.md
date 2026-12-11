@@ -13,7 +13,7 @@ description: "An RNN and a state-space model, with no attention at all, swap fac
 
 
 ![Facts moved from an RNN into a transformer](/assets/img/platos-key-attention/swap-trials.gif)
-*Four real trials from the test set. RWKV-7, an RNN with no attention at all, reads "…capital of Cuba?". One rotation and one scale factor turn its hidden state at "Cuba" into something Llama 3.2 can use. Written over "Bahrain" in Llama's own prompt, it makes Llama answer Havana. The other three are hits picked for illustration; the overall rate is 52%.*
+*Four real trials from the strictly held-out test set. RWKV-7, an RNN with no attention at all, reads "…capital of Chile?". One closed-form rotation and one scale factor turn its hidden state at "Chile" into something Llama 3.2 can use. Written over "Albania" in Llama's own prompt, it makes Llama answer Santiago. None of these four subjects appeared in the training facts or in any of the 5,000 WikiText anchors used to fit the rotation; the overall transfer rate is 70.5% (124 of 176).*
 
 ## Introduction
 On the 25th of November, a tweet on [Plato's Key](https://x.com/viviencheng__/status/2125631050319831474) popped up in my feed (*I find following AI researchers on Twitter the most effective tool for keeping up to date*). The animated gif was impressive, and the >10K bookmarks show it's something special. A blog on [Hazy Research](https://hazyresearch.stanford.edu/blog/2026-11-25-platos-key) published more details, and it's truly fascinating.
@@ -34,17 +34,17 @@ Back in 2024, the [Platonic Representation Hypothesis](https://arxiv.org/abs/240
 
 A reasonable hypothesis is that this shared Platonic Representation is something magical that only attention builds. That one is nicely testable, as there are language models with no attention at all. **RWKV** and **Mamba** read a sequence once, left to right, and carry a fixed-size state forward that each new token updates. Apart from a short window over the last few tokens (Mamba's small convolution, RWKV's token shift), nothing in them looks back at earlier tokens. If the shared space comes from attention, these models should fall outside it.
 
-**TL;DR:** They don't fail. A fact read out of an RNN or a state-space model, rotated into a transformer, works about as well as a fact read out of a transformer from another lab, *and, measured against each recipient's own ceiling, the same holds the other way round*. As far as this test can see, changing the architecture costs no more than changing the lab.
+**TL;DR:** They don't fail. A fact read out of an RNN or a state-space model, rotated into a transformer, transfers **65–74%** of the time once the rotation is fit at full rank — matching or edging out a transformer from another lab, *and, measured against each recipient's own ceiling, the same holds the other way round*. As far as this test can see, changing the architecture costs no more than changing the lab.
 
 ![Transfer rates, recurrent donors against transformer donors](/assets/img/platos-key-attention/transfer-bars.gif)
-*Share of 176 held-out subjects for which the recipient answers for the donor's subject. Red: the donor is an RNN or a state-space model. Blue: the donor is another transformer. Grey: the recipient's own key, the ceiling. Dark ticks: the same rotation fit on shuffled pairs. Details for every row below.*
+*Share of 176 strictly held-out subjects for which the recipient answers for the donor's subject. Light bars: rotation fit on 176 training facts only. Solid bars: the same closed-form rotation refit on ~5,000 generic WikiText anchors. Red: crosses architecture. Blue: transformer yardstick. Grey: the recipient's own key, the ceiling. Dark ticks: the same rotation fit on shuffled pairs. All 13 rows (including reverse directions and same-model controls) appear below.*
 
 ---
 
 ## Two Ways LLMs Can Read a Sentence
 
 ![Attention versus recurrence](/assets/img/platos-key-attention/arch.svg)
-*In a transformer (left), the state at "Cuba" in every layer is built by attending over all earlier positions. In RWKV and Mamba (right) it is built from the current token and a fixed-size recurrent state carried forward from the previous token. Both keep a residual stream (grey) that each block reads and adds to.*
+*In a transformer (left), the state at "Chile" in every layer is built by attending over all earlier positions. In RWKV and Mamba (right) it is built from the current token and a fixed-size recurrent state carried forward from the previous token. Both keep a residual stream (grey) that each block reads and adds to.*
 
 The two non-transformers:
 
@@ -78,7 +78,7 @@ The transformers to compare against are similar-sized ones from my earlier runs 
 <ul>
 <li><b>RWKV-7 World 1.5B</b> (BlinkDL), converted to GGUF at F16. Pretrained on the RWKV World corpus, which mixes some instruction-style text into pretraining. There is no separate instruct model, so it is treated as a base model and gets the base prompt.</li>
 <li><b>Falcon Mamba 7B</b> and <b>Falcon Mamba 7B Instruct</b> (TII), Q8_0 GGUF. I checked that the Instruct model descends from the base: matching weight tensors have cosine ≥ 0.9997.</li>
-<li><b>Qwen2.5-1.5B</b> base (Q4_K_M, 28 blocks, width 1536), <b>Llama-3.2-1B</b> base (Q8_0, 16 blocks, 2048), <b>Llama-3.1-8B</b> base and Instruct (Q8_0, 32 blocks, 4096). Same files as my earlier fact table, so the rows can be compared directly.</li>
+<li><b>Qwen2.5-1.5B</b> base (Q4_K_M, 28 blocks, width 1536), <b>Llama-3.2-1B</b> base (Q8_0, 16 blocks, 2048), <b>Llama-3.1-8B</b> base and Instruct (Q8_0, 32 blocks, 4096).</li>
 <li>Everything runs in llama.cpp (CUDA build) on a single workstation GPU. A small C++ probe reads and overwrites the <code>l_out-&lt;k&gt;</code> tensor (the residual stream after block <i>k</i>) at one token position, through llama.cpp's eval callback.</li>
 </ul>
 </div>
@@ -88,22 +88,22 @@ The transformers to compare against are similar-sized ones from my earlier runs 
 
 ## The Setup
 
-I had already replicated the Plato's Key work for transformers: 352 subjects over ten relations (capital, currency, official language, continent, chemical symbol, author, founder, birth country, sport, instrument), split within each relation into 176 training subjects and 176 test subjects.
+I use 352 fact items across 302 unique subjects and ten relations (capital, currency, official language, continent, chemical symbol, author, founder, birth country, sport, instrument), split **strictly by subject** into 176 training items and 176 test items — so no subject ever appears in training under one relation and in testing under another.
 
 1. **Capture.** Run each model on "What is the capital of *X*?" (or the relation's own question) and save the residual stream at the last token of *X*, at every layer.
-2. **Fit.** On the training subjects only, fit a rotation from the donor's keys to the recipient's: centre both, find the best rotation, add one global scale.
-3. **Swap.** For each test subject, take the donor's key, rotate it, and write it over the subject's last token in a recipient prompt about a *different* subject of the same relation (the carrier).
+2. **Fit.** Find one closed-form rotation from the donor's keys to the recipient's: centre both, solve orthogonal Procrustes, add one global scale. Below I show both the initial fit on the **176 training facts** and a full-rank refit adding **5,000 generic WikiText article titles** (filtered so none of the test subjects appear).
+3. **Swap.** For each held-out test subject, take the donor's key, rotate it, and write it over the subject's last token in a recipient prompt about a *different* subject of the same relation (the carrier).
 4. **Read.** Does the recipient now answer for the donor's subject?
 
-Strictly it's centring, a rotation and one scale factor (orthogonal Procrustes with a scale), but I'll call the whole thing "the rotation":
+Strictly it's centring, an orthogonal map (rotation or reflection) and one scale factor, but I'll call the whole thing "the rotation":
 
 $$
 \hat{y} = s\,R\,(x - \mu_x) + \mu_y, \qquad R = \arg\min_{R^\top R = I} \lVert (Y - \mu_y) - (X - \mu_x) R^\top \rVert_F
 $$
 
-It can only rotate and scale.
+It can only rotate (or reflect) and uniformly scale.
 
-Every row gets three controls. The recipient's **own key** for the same subject sets the ceiling. A rotation fit on **shuffled** training pairs, and a **random** vector at the same norm, set the floor. On top of that, the transformer-to-transformer pairs are rerun in the same batch as **yardsticks** for the recurrent rows.
+Every row gets two controls alongside the transformer yardsticks. The recipient's **own key** for the same test subject sets the ceiling. The exact same closed-form fit on **shuffled** pairs sets the floor (1 to 4% across every row).
 
 <details>
 <summary><strong>Exact prompts, layers, decoding and scoring (Click to expand)</strong></summary>
@@ -111,14 +111,15 @@ Every row gets three controls. The recipient's **own key** for the same subject 
 <ul>
 <li><b>Questions.</b> capital "What is the capital of {s}?", currency "What is the currency of {s}?", language "What is the official language of {s}?", birth country "In which country was {s} born?", founder "Who founded {s}?", element "What is the chemical symbol of {s}?", author "Who wrote {s}?", sport "Which sport is {s} famous for?", instrument "Which instrument is {s} famous for playing?", continent "On which continent is {s}?".</li>
 <li><b>Base prompt</b>, two-shot: <code>Q: What is the tallest mountain in the world?\nA: Mount Everest\nQ: How many legs does a spider have?\nA: Eight\nQ: {question}\nA:</code></li>
-<li><b>Instruct prompt</b>: the model's own chat template around <code>{question} Answer with just the answer.</code> Falcon Mamba Instruct: <code>&lt;|im_start|&gt;user\n … &lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant\n</code>, no system turn. Llama 3.1 Instruct: its standard header with the system block "Cutting Knowledge Date: December 2023 / Today Date: 26 Jul 2024".</li>
-<li><b>Split and carriers.</b> Within each relation, half the subjects (fixed seed) fit the rotation; every row is scored on the same 176 test subjects. Each test subject gets a carrier: another test subject of the same relation whose accepted answers don't overlap, picked deterministically.</li>
+<li><b>Instruct prompt</b>: a chat template around <code>{question} Answer with just the answer.</code> Falcon Mamba Instruct: <code>&lt;|im_start|&gt;user\n … &lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant\n</code>, no system turn. Llama 3.1 Instruct: Llama-3 chat headers with the Llama-3.2 system block ("Cutting Knowledge Date: December 2023 / Today Date: 26 Jul 2024"; Llama 3.1's default GGUF template omits a system turn).</li>
+<li><b>Strict subject-disjoint split and carriers.</b> All 352 items span 302 unique subjects (some countries appear across capital, currency, language and continent). Splitting groups by canonical subject name (176 train / 176 test, 0 overlap across relations). Each test item gets a deterministic carrier: another test item of the same relation whose accepted answers don't overlap.</li>
+<li><b>WikiText anchors.</b> 5,000 WikiText article titles, filtered to exclude all 302 fact subjects (canonical match; zero overlap with test subjects). Each title is slotted round-robin into the same ten question templates to capture its residual key — no answers are needed. After dropping rare tokenization mismatches, the full-rank refits use 5,140 to 5,176 pairs. As a stricter check, excluding the 33 of 176 test subjects that appear even as a whole-word substring inside any WikiText title (e.g. a country mentioned in an article title) leaves RWKV-7 → Llama 3.2 at 67.1% (143 items, 77% of its 87.4% own-key ceiling).</li>
 <li><b>Key.</b> The residual stream at the last token of the subject. The prompt is cut after the subject to find that token in each tokenizer.</li>
-<li><b>Rotation.</b> Centred orthogonal Procrustes plus one global scale (the ratio of Frobenius norms), closed form, fit on the training subjects' keys. When widths differ (RWKV 2048, Qwen 1536) the fit is done in the span of the training keys, so the fitted transform has rank at most the number of training subjects.</li>
-<li><b>Layers.</b> Recipient layer: where the recipient's own key transfers best on 40 training subjects, scanning every second layer (figure below). Donor layer: the one whose rotation gives the best held-out cosine on an 80/20 split of the training subjects. Chosen layers, donor → recipient: RWKV → Llama L7 → L4, RWKV → Qwen L6 → L6, Llama/Qwen → RWKV L1 → L2, Mamba → Llama L15 → L4, Llama → Mamba base L3 → L10, Llama → Mamba Instruct L3 → L8.</li>
-<li><b>Decoding and scoring.</b> Greedy, 12 new tokens. The first line of the answer, lower-cased with accents and punctuation stripped, is a hit if it contains an accepted answer for the <i>donor</i> subject as whole words (element symbols must be the first word).</li>
-<li><b>Controls.</b> Own key: the recipient's own key for the test subject. Shuffled: the same fit on shuffled training pairs. Random: a random direction at the norm of the recipient's own key. "Kept" = rotated ÷ own key.</li>
-<li><b>Noise.</b> With 176 subjects, one standard error on a rate near 40% is about 3.7 points. Differences under about 8 points between two rows mean nothing on their own.</li>
+<li><b>Rotation.</b> Centred orthogonal Procrustes (allowing reflections, $\det R = \pm 1$) plus one global scale, solved in closed form via SVD in the span of the centred fitting keys. When $n &lt; d$ (176 facts in $d = 1536\text{–}4096$), the fitted map has rank at most $n - 1$ and projects away components outside the training span. When $n &gt; d$ (~5,150 anchors), it recovers a full-rank orthogonal map ($R^\top R = I$ for equal widths; semi-orthogonal with projected-norm scale $\lVert Y_c \rVert_F / \lVert X_c A \rVert_F$ when widths differ, e.g. RWKV 2048 ↔ Qwen 1536).</li>
+<li><b>Layers.</b> Recipient layer: where the recipient's own key transfers best on 40 training subjects, scanning every second layer (figure below). Donor layer: best held-out cosine on a subject-disjoint 80/20 split of the training items. Chosen layers, donor → recipient: RWKV → Llama L7 → L4, RWKV → Qwen L6 → L6, Llama/Qwen → RWKV L1 → L2, Mamba → Llama L15 → L4, Llama → Mamba base L3 → L10, Llama → Mamba Instruct L3 → L8.</li>
+<li><b>Decoding and scoring.</b> Greedy, 24 new tokens. The first line of the answer, lower-cased with accents and punctuation stripped, is a hit if it contains an accepted answer for the <i>donor</i> subject as whole words (element symbols must be the first word, or follow "symbol of/for … is").</li>
+<li><b>Controls.</b> Own key: the recipient's own key for the test subject. Shuffled: the exact same fit on shuffled pairs. "Kept" = rotated ÷ own key.</li>
+<li><b>Noise.</b> With 176 subjects, one standard error on a rate near 65% is about 3.6 points. Differences under about 7 points between two rows mean nothing on their own.</li>
 </ul>
 </div>
 </details>
@@ -128,18 +129,18 @@ Every row gets three controls. The recipient's **own key** for the same subject 
 ## Out of the RNN
 
 ![RWKV-7 fact transfer](/assets/img/platos-key-attention/rwkv-transfer.png)
-*Share of 176 held-out subjects for which the carrier prompt gives the donor subject's answer. Red: the swap crosses architecture. Blue: the transformer-only yardstick from the same run. Grey band: the recipient's own key. The dark tick is the shuffled-rotation control. Random vectors give 3 to 6%.*
+*Share of 176 strictly held-out subjects for which the carrier prompt gives the donor subject's answer. Light bars: 176-fact fit. Solid bars: 5,000-anchor full-rank refit. Red: crosses architecture. Blue: transformer yardstick. Grey band: the recipient's own key. Dark tick: shuffled-pair rotation (1 to 4%).*
 
-**RWKV's keys work in transformers!** Rotated into Llama 3.2, RWKV's key makes Llama answer for the donor's subject 52% of the time. Qwen2.5's key, a *transformer's* key, manages 48%. Into Qwen2.5, RWKV gets 36% and Llama gets 40%. I feel the gaps are well inside the noise. The baseline for both is the recipient's own key: Llama 3.2's own key for the same subject, written into the same carrier prompt, takes over 85% of the time (150 of 176), and Qwen2.5's does the same (also 150 of 176). The shuffled rotation stays at 2 to 3%. Broken down for RWKV into Llama: of the 176 swaps, 52% give the donor subject's answer, 12% still give the answer for the subject the prompt actually asked about (the one whose state was overwritten), and the other 36% give neither.
+**RWKV's keys work in transformers!** With the 5,000-anchor rotation into Llama 3.2, RWKV's key makes Llama answer for the donor's subject **70.5%** of the time (124 of 176). Qwen2.5's key, a *transformer's* key, manages **65.9%** (116 of 176). Into Qwen2.5, RWKV and Llama 3.2 tie at **58.5%** (103 of 176). The gaps are inside the noise. The baseline for both is the recipient's own key: Llama 3.2's own key takes over **89.2%** of the time (157 of 176), and Qwen2.5's manages **88.1%** (155 of 176), so RWKV keeps **66 to 79%** of each transformer's ceiling while the shuffled rotation stays at 2 to 4%. Broken down for RWKV into Llama: of the 176 swaps, 70.5% (124) give the donor subject's answer, 12.5% (22) still answer for the carrier subject the prompt actually asked about, and the remaining 17.0% (30) give neither.
 
-Going from a transformer *into* RWKV looks worse, at 16 and 18%, but RWKV is hard to overwrite at all. Its *own* key for a subject, written into the carrier prompt, only takes over 40% of the time, against 85% for both transformers. Against that ceiling, the transformers' keys keep 41 to 45% of what's possible (Qwen's key lands 29 times and Llama's 32 times, out of the 71 that RWKV's own key manages). The transformer pairs keep 47 to 56% (70 and 84 hits out of the 150 their own keys manage).
+Going from a transformer *into* RWKV looks worse in raw terms, at **18.8%** (Qwen2.5, 33 hits) and **16.5%** (Llama 3.2, 29 hits), but RWKV is hard to overwrite at all. Its *own* key for a subject, written into the carrier prompt, only takes over **35.8%** of the time (63 of 176), against 88–89% for both transformers. Against that ceiling, the transformers' keys keep **46 to 52%** of what's possible.
 
 Here's where in the stack each model can be written to:
 
 ![Self-swap by depth](/assets/img/platos-key-attention/selfswap-depth.png)
 *How often a model's own key, written into a carrier prompt at a given layer, takes over the answer (40 training subjects, every second layer). Circles mark the layer used in the swaps.*
 
-Every model I have tested so far has a window in the first quarter of the stack where a subject's state can be swapped, which is where Plato's Key found it in transformers too. In both Llamas the window shuts around halfway down. Qwen2.5 and both Mambas stay open through the whole scanned range. RWKV peaks at 50% and never gets higher. That peak is 20 of the 40 scan subjects, at the layer used in the swaps; on the 176 test subjects the same layer gives the 40% ceiling above. With only 40 subjects in the scan, the two are within noise of each other.
+Every model I have tested so far has a window in the first quarter of the stack where a subject's state can be swapped, which is where Plato's Key found it in transformers too. In both Llamas the window shuts around halfway down. Qwen2.5 and both Mambas stay open through the whole scanned range. RWKV peaks at 50% (20 of 40 scan subjects at L2) and never gets higher; on the 176 held-out test subjects the same layer gives the 35.8% ceiling above.
 
 My guess is that by the time the last subject token arrives, RWKV's recurrent state has already absorbed the earlier subject tokens ("Central African" in "Central African Republic"), and overwriting one position in the residual stream can't reach back into that state. I haven't tested this yet; patching every subject token would.
 
@@ -152,48 +153,60 @@ Another thing is that [RYS](/posts/rys/) works best a bit later in the transform
 Falcon Mamba 7B is a selective state-space model rather than an RNN like RWKV, and it has an Instruct version, so one table can cross architecture *and* post-training.
 
 ![Falcon Mamba fact transfer](/assets/img/platos-key-attention/mamba-transfer.png)
-*Same measure. Orange rows are Falcon Mamba base ↔ its own Instruct model through a fitted rotation. Shuffled rotations stay at 1 to 3%, random vectors at 2 to 3%.*
+*Same measure. Orange rows are same-model controls (base ↔ own Instruct) through a fitted rotation. Shuffled rotations stay at 1.7 to 3.4%.*
 
-Mamba's key in Llama 3.1 base gives the donor's fact 45% of the time, against a ceiling of 95%. Into Llama 3.1 Instruct, keys from Mamba base and Mamba Instruct both give 41%. Llama's keys into Mamba give 29 to 39%. Whether either side was post-trained makes no difference this test can resolve (*more on that in the next post*).
+At full rank, Falcon Mamba's key in Llama 3.1 Instruct gives the donor's fact **73.9%** of the time (130 of 176, **79%** of Llama Instruct's 93.2% ceiling), and **64.8%** in Llama 3.1 base (114 of 176, 69% of its 94.3% ceiling). Going the other way, Llama 3.1 base into Falcon Mamba reaches **56.8%** in Mamba base (65% of ceiling) and **52.8%** in Mamba Instruct (72% of Mamba Instruct's 73.9% ceiling). Whether the recipient was post-trained makes little difference (*more on post-training in the next post*).
 
-One row is odd. Falcon Mamba base and Falcon Mamba Instruct share almost every weight, yet through a fitted rotation they swap facts only 31 to 39% of the time. That's no better than Mamba and Llama, which share *nothing*. If two near-identical models do this badly, the problem is probably the fitted rotation.
+Look closely at the light bars, though — the initial fits on 176 training facts. On 176 facts, Falcon Mamba base and Falcon Mamba Instruct — two models that share almost every weight — swapped facts only **20.5% to 25.6%** of the time, *worse* than Mamba into Llama! If two near-identical models collapse like that, the bottleneck isn't the models; it's the fitted rotation.
 
 ---
 
 ## Fitting the Rotation Is the Bottleneck
 
-A base model and its own fine-tune share coordinates, so they don't need a rotation: the base model's key can be written into the Instruct model as is. I ran that with the same test subjects, carriers and layers.
+A base model and its own fine-tune share coordinates, so they don't need a rotation: the base model's key can be written into the Instruct model as is. I ran that no-rotation control on the exact same 176 test subjects, carriers and layers.
 
 ![No rotation versus fitted rotation](/assets/img/platos-key-attention/nomap-vs-fitted.png)
-*Same 176 test subjects and carriers as the fitted rows. The dotted line is the recipient's own key.*
+*Identical 176 strictly held-out test subjects, carriers and layers. Dotted line: recipient's own key. Grey: 176-fact fit. Orange: 5,000-anchor refit. Blue: no rotation (donor key written unchanged).*
 
-With no rotation, the keys are as good as the recipient's own: Falcon Mamba base → Instruct gets 74% (own key 73%), Instruct → base 92% (93%), and Llama 3.1 base → Instruct 93% (94%). Through the fitted rotation, the same three pairs get 31%, 39% and 56%. The fitted rotation itself is losing about half the facts.
+With no rotation, the keys are as good as the recipient's own: Falcon Mamba base → Instruct gets **77.3%** (own key 73.9%), Instruct → base **87.5%** (88.1%), and Llama 3.1 base → Instruct **91.5%** (93.2%). Through the 176-fact fitted rotation, the same three pairs collapse to **20.5%**, **25.6%**, and **53.4%**.
 
-### How Much Data Does a Rotation Need?
+Refitting the exact same closed-form Procrustes map on ~5,000 generic WikiText anchors completely eliminates that gap: the three same-model pairs jump to **76.1%**, **88.6%**, and **92.0%** — within a point of no-rotation identity and the recipient's own key.
 
-The rotation is fit on 176 subjects in a space of 2,048 to 4,096 dimensions. 176 points pin down at most a 176-dimensional slice of it; the rest is a guess. To see how much that costs, I refit each rotation on a growing number of subjects and scored it on 70 subjects it never saw:
+### Why 176 Facts Wasn't Enough
 
-![Rotation quality against fitting data](/assets/img/platos-key-attention/map-bottleneck.gif)
-*Left: held-out cosine between the rotated key and the recipient's true key, at the layers used in the swaps, as the number of fitting subjects grows (mean over 5 random splits of all 352 subjects). Dashed: no rotation at all, for the base → Instruct pairs. Right: the swap rates from the figure above, no rotation against fitted rotation.*
+The original rotation was fit on 176 subjects in a space of 1,536 to 4,096 dimensions. 176 centred points span at most a 175-dimensional slice of that space, so a low-rank fit projects away every component orthogonal to the training span. For Falcon Mamba ($d = 4096$), that shrinks a held-out key's centred norm down to **0.44–0.56×** of its true length — preserving coarse semantic neighbourhoods (*Lima* for Chile, *Yen* for South Korea, *Bram Stoker* for Frankenstein, *Na* for potassium) while erasing the fine-grained coordinates that distinguish one entity from its neighbours.
 
-Every curve is still climbing at 282 subjects, which is all this fact set has. For Falcon Mamba base → Instruct, where we know the right answer (*the identity*, which scores 0.97), the fitted rotation only reaches 0.51 at the 176 subjects the swaps used. (The figure further down puts this pair at 0.55. That is the swap run's own score, fit on 141 training subjects and tested on the other 35, a single small split; the 0.51 here is the mean over 5 splits with 70 held out.)
+![Rotation quality and swap jump against fitting data](/assets/img/platos-key-attention/map-bottleneck.gif)
+*Left: held-out cosine as the number of fitting keys grows from 20 to 282 (mean over 5 strictly subject-disjoint splits) and jumps to ~5,150 anchors. Dashed: no rotation at all for the base → Instruct pairs. Right: same-model base ↔ Instruct swap rates surging from the 176-fact fit to the 5,000-anchor refit, closing the gap to no-rotation identity.*
 
-So every transfer rate in this post, and in my earlier transformer tables, is a **lower bound** on what the two models share. Comparing rows is still fair, because every pair gets the same kind of rotation from the same amount of data, and the rotation's errors land on transformers and recurrent models alike. Plot how much of the ceiling each row keeps against how well its rotation fits held-out subjects, and the recurrent rows fall on the same line as the transformer pairs:
+Two things jump out from this plot:
 
-![Kept against rotation quality](/assets/img/platos-key-attention/kept-vs-cos.png)
-*Each point is one donor → recipient row: my earlier transformer fact table (blue), this post's cross-architecture rows (red) and Falcon Mamba base ↔ Instruct (orange). Dashed: least-squares fit to all rows.*
+1. **Same-model pairs hit the identity ceiling.** At $n = 176$, Falcon Mamba base → Instruct only reaches a held-out cosine of **0.44** (still climbing at 0.49 at $n = 282$). At $n = 5,140$, its held-out cosine hits **0.97** — right on the 0.97 no-rotation line — and Llama 3.1 base → Instruct hits **0.96** (slightly above its 0.93 no-rotation cosine because Procrustes removes the small fine-tuning drift).
+2. **Cross-architecture swaps still double even when global cosine barely moves.** For RWKV-7 → Llama 3.2 (cosine `0.62 → 0.63`) and Falcon Mamba → Llama 3.1 (`0.51 → 0.48`), adding 5,000 anchors barely nudges the global cosine, yet live swap accuracy jumps **+27 to +44 points** (`43.2% → 70.5%`, `29.5% → 73.9%`). That's the norm shrinkage disappearing: going from $n = 176$ to $n \approx 5,150$ restores centred test norms from `0.56–0.74×` back to `0.86–0.99×`, keeping the fine-grained entity signal alive instead of projecting it to zero.
 
-A swap works about as well as the rotation fits, and the rotation fits about as well across architectures as across labs. I see no extra penalty for changing architecture.
+### Does the Rotation Just Memorise the Answer Family?
 
-> The rotations are being refit on far more data right now, and the key rows rerun with them. The numbers in this post will go up. The comparisons between rows shouldn't change.
+There's a sharp objection to check here. Suppose you withhold an entire *answer family* — say, every country fact (capital, currency, language, continent) — from the alignment fit, and test on country swaps. If the rotation is only memorising a country subspace instead of finding a genuine global alignment between the two models, transfer should collapse.
+
+I tested this directly on all 75 held-out country test items (20 capitals among them) across three pairs: RWKV-7 → Llama 3.2, Qwen2.5 → Llama 3.2, and Falcon Mamba → Llama 3.1.
+
+![Answer-family holdout test](/assets/img/platos-key-attention/holdout-family.png)
+*Live swap accuracy on 75 strictly held-out country facts (capital, currency, language, continent; 20 capitals in parentheses). Top three rows per panel: low-rank fits on the fact set. Bottom three rows: fits on generic WikiText titles only (zero facts from any relation), progressively withholding the capital template and all four country templates.*
+
+The result splits cleanly in two:
+
+- **On a low-rank fit ($n = 101 \ll d$), holding out the country family *does* break transfer — for transformers and recurrent models alike.** Dropping all 4 country relations from the 176-fact fit drops country transfer from 60% → **27%** for RWKV-7 → Llama 3.2, 43% → **24%** for Qwen2.5 → Llama 3.2, and 43% → **15%** for Falcon Mamba → Llama 3.1. With only 101 vectors in a 2,048–4,096D space, removing all countries removes the country directions from the 100-D training span.
+- **At full rank, holding out all facts — and even all country question templates — barely leaves a dent.** Fitting the rotation on **generic WikiText titles only** (zero facts from any of the 10 relations) with all 4 country templates withheld ($n \approx 3,000$ non-country prompts) transfers held-out country facts at **78.7%** for RWKV-7 → Llama 3.2 (capitals 55%), **76.0%** for Qwen2.5 → Llama 3.2 (capitals 55%), and **73.3%** for Falcon Mamba → Llama 3.1 (capitals 50%), against 1–8% shuffled and 92–96% own-key ceilings.
+
+So the answer-family collapse is a low-rank artefact, not a shortcut in the shared space: once enough diverse anchors pin down the full orthogonal map, it generalises straight across unseen entity types and unseen question templates.
 
 <details>
-<summary><strong>The no-rotation control and the data curve (Click to expand)</strong></summary>
+<summary><strong>The no-rotation control, data curve and holdout test (Click to expand)</strong></summary>
 <div style="padding-left: 20px; margin-top: 10px;">
 <ul>
-<li><b>No rotation.</b> Same recipients, layers, test subjects and carriers as the fitted rows. The donor key is taken at the recipient's layer and written in unchanged: no centring, rotation or scale. This is only possible between a base model and its own fine-tune.</li>
-<li><b>Data curve.</b> Keys at each pair's swap layers (same layer on both sides for the same-model pairs). For each of 5 seeds, 70 of the 352 subjects are held out and the rotation is fit on the first <i>n</i> of the rest, <i>n</i> = 20 to 282. Score: mean cosine between the centred rotated key and the centred true key of the held-out subjects. "No rotation": the same cosine with the donor key used as is.</li>
-<li>This curve is geometric. The swaps themselves have not yet been rerun with rotations fit on more data.</li>
+<li><b>No rotation.</b> Same recipients, layers, 176 test subjects and carriers as the fitted rows. The donor key is taken at the recipient's layer and written in unchanged: no centring, rotation or scale. Only possible between a base model and its own fine-tune.</li>
+<li><b>Data curve.</b> Keys at each pair's swap layers (same layer on both sides for same-model pairs). For each of 5 seeds, 70 items are held out strictly by subject and the rotation is fit on the first <i>n</i> of the rest, <i>n</i> = 20 to 282. Score: mean cosine between the centred rotated key and the centred true key of the held-out items. The rightmost points show the full-rank 5,000-anchor test cosine on the 176-item test set.</li>
+<li><b>Answer-family holdout.</b> Test set: all 75 country items in the 176-item test split (20 capital, 21 currency, 18 language, 16 continent). "WikiText only · no country tmpls" fits Procrustes exclusively on WikiText anchor titles slotted into the 6 non-country templates (birth country, founder, element, author, sport, instrument; <i>n</i> = 2,987–3,000), with zero fact subjects and zero country-relation prompts in the fit.</li>
 </ul>
 </div>
 </details>
@@ -205,9 +218,9 @@ A swap works about as well as the rotation fits, and the rotation fits about as 
 The swaps use one donor layer and one recipient layer, but a rotation can be fit between *any* pair of layers. Here's every pair, brain-scan style:
 
 ![Rotation quality across all layer pairs](/assets/img/platos-key-attention/map-heatmaps.png)
-*Held-out cosine of the rotation for every donor layer (x, as a fraction of depth) and recipient layer (y), fit on 141 training subjects and scored on the other 35. Circles: the layers used in the swaps. The recipient layer is picked by what works functionally; the donor layer is the best-cosine one for that recipient layer.*
+*Held-out cosine of the rotation for every donor layer (x, as a fraction of depth) and recipient layer (y), fit and scored on a strictly subject-disjoint 80/20 split of the 176 training facts. Cyan rings: the layers used in the swaps. The recipient layer is picked by what works functionally; the donor layer is the best-cosine one for that recipient layer.*
 
-The six scans look alike. The first few layers of either model align badly; from about a fifth of the way in, almost any layer of one model lines up with almost any layer of the other at about 0.65 to 0.8. RWKV → Llama has the same shape and the same peak (0.82) as the Qwen → Llama yardstick. Llama → RWKV peaks highest of all (0.84). An RNN's middle is no harder to line up with a transformer's than another transformer's middle is.
+The six scans look alike. The first few layers of either model align badly; from about a fifth of the way in, almost any layer of one model lines up with almost any layer of the other at about 0.60 to 0.80. RWKV → Llama has the same shape and the same peak (**0.78**) as the Qwen → Llama yardstick (**0.78**). Llama → RWKV peaks highest of all (**0.81**), and Falcon Mamba → Llama reaches **0.80**. An RNN's or SSM's middle is no harder to line up with a transformer's than another transformer's middle is.
 
 The best geometric fits sit late in the stack, where swaps no longer work (*see the self-swap figure above*). Same as in my transformer runs: pick the swap layer by what the model *does* with the key, not by the geometry.
 
@@ -216,9 +229,9 @@ The best geometric fits sit late in the stack, where swaps no longer work (*see 
 ## Every Relation Crosses
 
 ![Per-relation transfer](/assets/img/platos-key-attention/per-relation.png)
-*Transfer through the fitted rotation, by relation. Red: RWKV → Llama 3.2, RWKV → Qwen2.5 and Falcon Mamba → Llama 3.1, pooled. Blue: the two small transformer yardsticks. Hatched: shuffled rotation.*
+*Transfer through the 5,000-anchor fitted rotation, by relation. Red: RWKV → Llama 3.2, RWKV → Qwen2.5, and Falcon Mamba → Llama 3.1 (base and Instruct), pooled. Blue: the two small transformer yardsticks (Qwen2.5 ↔ Llama 3.2). Dark base: shuffled rotation (0 to 9%). Dashed: cross-architecture own-key ceiling.*
 
-Relations with few possible answers transfer best (continent, currency), as they do between transformers, and the shuffled rotation only scores where guessing is easy (continent, instrument). Author and founder, which need a specific name, are hardest everywhere. No relation transfers between transformers but fails for the recurrent models.
+At full rank, every relation transfers strongly out of the recurrent models — and pooled cross-architecture donors match or beat the transformer yardsticks on 8 of the 10 relations. Continents hit **100%** (64 of 64), chemical symbols **94%** (68 of 72), languages **90%** (65 of 72), and currencies **79%** (66 of 84). Even relations that need a specific proper name now cross reliably: founders reach **61%**, capitals **59%**, and authors **47%**, while the shuffled rotation stays at 0 to 9%.
 
 ***Try browsing the swaps yourself...***
 
@@ -230,15 +243,15 @@ Relations with few possible answers transfer best (continent, currency), as they
     title="Browser of every fact swap">
   </iframe>
 </div>
-*Every test trial for every pair. Red answers are hits for the donor subject. "Unpatched" is the recipient's own answer to the carrier question. T = transformer.*
+*Every strictly held-out test trial for every pair. Toggle between the 5,000-anchor full-rank fit and the 176-fact low-rank fit to see coarse guesses sharpen into exact hits. Red answers are hits for the donor subject. "Unpatched" is the recipient's own answer to the carrier question. T = transformer.*
 
-Some of the misses are near misses: Antigua and Barbuda's key, rotated out of RWKV into a Llama prompt about Ivory Coast, gives Nassau, the capital of the *wrong* island nation.
+Some of the remaining misses are still telling near misses: Dominican Republic's key, rotated out of RWKV-7 into a Llama 3.2 prompt about the United Arab Emirates, gives *Havana* — the capital of the *wrong* Caribbean island nation.
 
 ---
 
 ## What This Means
 
-RWKV and Llama were trained by different people, on different corpora, with different tokenizers. One attends over the whole context at every layer; the other carries a fixed-size summary forward and never looks back more than a few tokens. A fact that RWKV has stored at the last token of "Cuba" can be rotated into Llama and read back out as an answer.
+RWKV and Llama were trained by different people, on different corpora, with different tokenizers. One attends over the whole context at every layer; the other carries a fixed-size summary forward and never looks back more than a few tokens. A fact that RWKV has stored at the last token of "Chile" can be rotated into Llama — using a closed-form map fit on generic WikiText titles that never mentioned Chile — and read back out as "Santiago".
 
 ***Whatever the shared space is, attention doesn't build it.***
 
