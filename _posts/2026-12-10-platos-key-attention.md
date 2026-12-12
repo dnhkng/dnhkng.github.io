@@ -200,6 +200,25 @@ The result splits cleanly in two:
 
 So the answer-family collapse is a low-rank artefact, not a shortcut in the shared space: once enough diverse anchors pin down the full orthogonal map, it generalises straight across unseen entity types and unseen question templates.
 
+### Is It Just Text Co-Occurrence or Coarse Cluster Statistics?
+
+A sharp follow-up critique asks whether the 3,000 non-country WikiText anchors are merely aligning static text co-occurrence or coarse geographic clusters — and whether any causally steerable entity signal survives once those coarser axes are stripped or scrambled. Testing both controls on the exact same `wiki_only_no_country` holdout ($n \approx 3,000$, zero facts, zero country templates) into Llama 3.2 `L4` (`self` = **92.0%** all 4 country relations / **80.0%** capitals):
+
+| Control (exact same `wiki_no_country` holdout) | RWKV-7 → Llama 3.2 | Qwen2.5 → Llama 3.2 | `self` ceiling |
+|---|---:|---:|---:|
+| **Full mid-layer swap** (`RWKV-7 L7` / `Qwen2.5 L23`) | **78.7%** *(55% cap)* | **76.0%** *(55% cap)* | 92.0% *(80%)* |
+| Pure lexical char n-gram TF-IDF SVD(512) (no NN) | 13.3% *(0% cap)* | 13.3% *(0% cap)* | — |
+| Static Llama-3 `L0 embed_tokens` (0 layers) | 41–45% *(20% cap)* | 41–44% *(20% cap)* | — |
+| Early `RWKV-7 L2` | 53.3% *(25% cap)* | — | — |
+| **Scramble top-32 PCs** *(35% of anchor variance)* | **69.3%** *(35% cap)* | **58.7%** *(50% cap)* | 86–88% *(75–80%)* |
+| **Scramble top-64 PCs** *(47% of anchor variance)* | **58.7%** *(35% cap)* | **36.0%** *(20% cap)* | 78.7% *(65%)* |
+| **Strip top-64 static-`L0`-predicted dims → carrier** | **68.0%** *(40% cap)* | **49.3%** *(30% cap)* | — |
+| Scramble top-128 PCs *(61% of anchor variance)* | 21.3% *(10% cap)* | 9.3% *(0% cap)* | 39–40% *(25%)* |
+
+Two takeaways stand out:
+- **Static co-occurrence isn't close to enough.** Pure lexical TF-IDF gets 13% (0% capitals), and even Llama-3's *own* uncontextualized `L0` embedding table tops out at 45% (20% capitals) — 33 points behind a pure RNN's mid-layer state (`78.7%`).
+- **A strong, causally steerable residual survives stripping nearly half the variance.** Scrambling the top-64 anchor PCs (47% of total variance) or reverting the top-64 `L0`-predicted directions back to the carrier still leaves **59–68%** live transfer out of RWKV-7 (**75%** of Llama's own residual ceiling, and 8/8 on same-continent swaps). Past `k = 128`, both `self` and cross-model donors fall off together — and surprisingly, the pure RNN (`RWKV-7`) retains *more* of that deep entity residual than `Qwen2.5`. What these controls still cannot rule out is higher-order shared-corpus statistics across English web text — the *data* objection noted at the end of this post, which requires disjoint-corpus twins.
+
 <details>
 <summary><strong>The no-rotation control, data curve and holdout test (Click to expand)</strong></summary>
 <div style="padding-left: 20px; margin-top: 10px;">
@@ -207,6 +226,7 @@ So the answer-family collapse is a low-rank artefact, not a shortcut in the shar
 <li><b>No rotation.</b> Same recipients, layers, 176 test subjects and carriers as the fitted rows. The donor key is taken at the recipient's layer and written in unchanged: no centring, rotation or scale. Only possible between a base model and its own fine-tune.</li>
 <li><b>Data curve.</b> Keys at each pair's swap layers (same layer on both sides for same-model pairs). For each of 5 seeds, 70 items are held out strictly by subject and the rotation is fit on the first <i>n</i> of the rest, <i>n</i> = 20 to 282. Score: mean cosine between the centred rotated key and the centred true key of the held-out items. The rightmost points show the full-rank 5,000-anchor test cosine on the 176-item test set.</li>
 <li><b>Answer-family holdout.</b> Test set: all 75 country items in the 176-item test split (20 capital, 21 currency, 18 language, 16 continent). "WikiText only · no country tmpls" fits Procrustes exclusively on WikiText anchor titles slotted into the 6 non-country templates (birth country, founder, element, author, sport, instrument; <i>n</i> = 2,987–3,000), with zero fact subjects and zero country-relation prompts in the fit.</li>
+<li><b>Co-occurrence &amp; coarse-residual controls.</b> Fit on the exact same <i>n</i> = 2,987–3,000 <code>wiki_only_no_country</code> anchors. Static <code>L0</code> uses Llama-3's uncontextualized <code>embed_tokens</code> (last subject token and mean-pooled subject tokens, zero transformer layers). Coarse-PC scrambling fits PCA on the 3,000 Llama 3.2 <code>L4</code> anchors and replaces the mapped vector's top-<i>k</i> coordinates with a random other country's (or the carrier's) top-<i>k</i> coordinates, leaving only the orthogonal residual <i>k..d</i> from the donor. <code>post_L0_resid_64</code> similarly reverts the top-64 subspace linearly predicted by static <code>L0</code> back to the carrier.</li>
 </ul>
 </div>
 </details>
